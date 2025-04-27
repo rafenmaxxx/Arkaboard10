@@ -1,5 +1,9 @@
+"use client";
+
 import type React from "react";
 import { useDrag } from "react-dnd";
+import { motion } from "framer-motion";
+import { cn } from "@/lib/utils";
 
 interface CoinProps {
   player: number;
@@ -18,29 +22,54 @@ const Coin: React.FC<CoinProps> = ({
   currentPlayer,
   number,
 }) => {
+  const isActive = player === currentPlayer && !disabled;
+
   const [{ isDragging }, drag] = useDrag(
     () => ({
       type: "coin",
-      canDrag: !disabled,
+      canDrag: isActive,
       item: { fromRow: row, fromCol: col },
       collect: (monitor) => ({
         isDragging: !!monitor.isDragging(),
       }),
     }),
-    [currentPlayer]
+    [currentPlayer, disabled, row, col]
   );
 
+  // Define player-specific styles
+  const playerStyles = {
+    1: "bg-purple-500",
+    2: "bg-slate-500",
+  };
+
   return drag(
-    <div
-      className={`w-8 h-8 rounded-full transition-all duration-200 text-white flex justify-center items-center ${
-        disabled
-          ? "bg-black/50"
-          : player === 1
-            ? "bg-gradient-radial from-purple-400 to-purple-600 shadow-lg shadow-glow-purple"
-            : "bg-gradient-radial from-purple-200 to-purple-400 shadow-lg shadow-glow-white"
-      } ${isDragging ? "opacity-50 scale-95" : "opacity-100 scale-100"}`}
-    >
-      {number && number}
+    <div>
+      <motion.div
+        initial={{ scale: 0.8 }}
+        animate={{
+          scale: isDragging ? 1.1 : 1,
+          y: isDragging ? -5 : 0,
+          boxShadow: isDragging
+            ? "0 10px 25px -5px rgba(0, 0, 0, 0.3)"
+            : "0 4px 6px -1px rgba(0, 0, 0, 0.1)",
+        }}
+        whileHover={isActive ? { scale: 1.05 } : {}}
+        className={cn(
+          "w-8 h-8 sm:w-10 sm:h-10 rounded-full transition-all duration-200 flex items-center justify-center",
+          playerStyles[player as 1 | 2],
+          disabled ? "opacity-40 cursor-not-allowed" : "cursor-grab",
+          isDragging ? "opacity-70 cursor-grabbing" : "",
+          isActive
+            ? "ring-2 ring-offset-1 ring-offset-slate-900 ring-white/30"
+            : ""
+        )}
+      >
+        {number && <span className="font-medium text-white">{number}</span>}
+        <span className="sr-only">
+          Player {player} coin {number ? `with value ${number}` : ""}
+          {disabled ? " (disabled)" : ""}
+        </span>
+      </motion.div>
     </div>
   );
 };

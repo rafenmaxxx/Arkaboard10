@@ -1,7 +1,11 @@
-import { BoardState } from "@/types/grid";
+"use client";
+
 import type React from "react";
+import { memo } from "react";
+import { motion } from "framer-motion";
+import type { BoardState } from "@/types/grid";
+import type { Player } from "@/types/player";
 import GridCell from "./GridCell";
-import { Player } from "@/types/player";
 
 interface GridProps {
   gridState: BoardState;
@@ -22,8 +26,13 @@ const Grid: React.FC<GridProps> = ({
   currentPlayer,
 }) => {
   return (
-    <div className="flex flex-row gap-10">
-      <div className="grid grid-cols-9 gap-1 mb-8">
+    <motion.div
+      initial={{ opacity: 0, scale: 0.95 }}
+      animate={{ opacity: 1, scale: 1 }}
+      transition={{ duration: 0.3 }}
+      className="p-2 bg-slate-700/30 rounded-lg shadow-xl"
+    >
+      <div className="grid grid-cols-9 gap-1">
         {gridState.map((row, rowIndex) =>
           row.map((cell, colIndex) => (
             <GridCell
@@ -36,8 +45,8 @@ const Grid: React.FC<GridProps> = ({
           ))
         )}
       </div>
-    </div>
+    </motion.div>
   );
 };
 
-export default Grid;
+export default memo(Grid);

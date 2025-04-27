@@ -1,6 +1,11 @@
-import { Player } from "@/types/player";
+"use client";
+
 import type React from "react";
+import { memo } from "react";
 import { useDrag, useDrop } from "react-dnd";
+import { motion } from "framer-motion";
+import type { Player } from "@/types/player";
+import { cn } from "@/lib/utils";
 
 interface PlayerBoardProps {
   onMove: (position: number) => void;
@@ -13,18 +18,18 @@ interface PlayerBoardProps {
 const PlayerBoard: React.FC<PlayerBoardProps> = ({
   onMove,
   currentPlayer,
-  player1: { position: player1Position },
-  player2: { position: player2Position },
+  player1,
+  player2,
   moveDeps,
 }) => {
   return (
     <div className="w-full max-w-3xl">
       {/* Numbered Board */}
-      <div className="grid grid-cols-9 gap-4 mb-2">
+      <div className="grid grid-cols-9 gap-1 mb-2">
         {Array.from({ length: 9 }, (_, i) => (
           <div
             key={i}
-            className="w-full h-12 flex items-center justify-center border bg-gray-200"
+            className="w-full h-10 flex items-center justify-center rounded-md bg-slate-700 text-slate-200 font-medium shadow-inner"
           >
             {i + 1}
           </div>
@@ -32,13 +37,13 @@ const PlayerBoard: React.FC<PlayerBoardProps> = ({
       </div>
 
       {/* Player Cells */}
-      <div className="grid grid-cols-9 gap-4">
+      <div className="grid grid-cols-9 gap-1">
         {Array.from({ length: 9 }, (_, i) => (
           <PlayerCell
             key={i}
             position={i + 1}
-            hasPlayer1={player1Position === i + 1}
-            hasPlayer2={player2Position === i + 1}
+            hasPlayer1={player1.position === i + 1}
+            hasPlayer2={player2.position === i + 1}
             onMove={onMove}
             currentPlayer={currentPlayer}
             moveDeps={moveDeps}
@@ -66,21 +71,30 @@ const PlayerCell: React.FC<PlayerCellProps> = ({
   currentPlayer,
   moveDeps,
 }) => {
-  const [, drop] = useDrop(() => ({
+  const [{ isOver }, drop] = useDrop(() => ({
     accept: "player",
     drop: () => ({ position }),
+    collect: (monitor) => ({
+      isOver: !!monitor.isOver(),
+    }),
   }));
 
   return drop(
-    <div className="w-full h-24 flex flex-col gap-4 items-center justify-center border bg-white py-4">
+    <div
+      className={cn(
+        "w-full py-5 gap-2 flex flex-col items-center justify-center rounded-md transition-all duration-200",
+        isOver ? "bg-green-500/20 ring-2 ring-green-500" : "bg-purple-500/20"
+      )}
+    >
       {/* Render PlayerPiece if player is in this position */}
       {hasPlayer1 && (
         <PlayerPiece
           isCurrentPlayer={currentPlayer === 1}
           onMove={onMove}
           position={position}
-          color="from-purple-400 to-purple-600 shadow-glow-purple"
+          color="bg-purple-500"
           moveDeps={moveDeps}
+          playerId={1}
         />
       )}
       {hasPlayer2 && (
@@ -88,8 +102,9 @@ const PlayerCell: React.FC<PlayerCellProps> = ({
           isCurrentPlayer={currentPlayer === 2}
           onMove={onMove}
           position={position}
-          color="from-purple-200 to-purple-400 shadow-glow-white"
+          color="bg-slate-500"
           moveDeps={moveDeps}
+          playerId={2}
         />
       )}
     </div>
@@ -102,6 +117,7 @@ interface PlayerPieceProps {
   onMove: (position: number) => void;
   color: string;
   moveDeps: (number | boolean | Player)[];
+  playerId: number;
 }
 
 const PlayerPiece: React.FC<PlayerPieceProps> = ({
@@ -110,6 +126,7 @@ const PlayerPiece: React.FC<PlayerPieceProps> = ({
   onMove,
   color,
   moveDeps,
+  playerId,
 }) => {
   const [{ isDragging }, drag] = useDrag(
     () => ({
@@ -130,12 +147,33 @@ const PlayerPiece: React.FC<PlayerPieceProps> = ({
   );
 
   return drag(
-    <div
-      className={`w-6 h-6 rounded-full bg-gradient-radial ${color} shadow-lg transition-all duration-200 ${
-        isDragging ? "opacity-50" : ""
-      }`}
-    />
+    <div>
+      <motion.div
+        initial={{ scale: 0 }}
+        animate={{
+          scale: 1,
+          y: isDragging ? -5 : 0,
+          boxShadow: isDragging
+            ? "0 10px 25px -5px rgba(0, 0, 0, 0.3)"
+            : "0 4px 6px -1px rgba(0, 0, 0, 0.1)",
+        }}
+        className={cn(
+          "w-10 h-10 rounded-full shadow-lg transition-all duration-200 flex items-center justify-center",
+          color,
+          isDragging ? "opacity-70" : "",
+          isCurrentPlayer
+            ? "ring-2 ring-offset-2 ring-offset-slate-900 ring-white/50"
+            : "opacity-80",
+          !isCurrentPlayer && "cursor-not-allowed"
+        )}
+      >
+        <span className="text-white font-medium">{playerId}</span>
+        <span className="sr-only">
+          Player {playerId} at position {position}
+        </span>
+      </motion.div>
+    </div>
   );
 };
 
-export default PlayerBoard;
+export default memo(PlayerBoard);
