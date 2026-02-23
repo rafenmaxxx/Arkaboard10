@@ -19,6 +19,7 @@ interface GridCellProps {
   ) => void;
   dndDeps: (number | boolean | BoardState | Player | null)[];
   currentPlayer: number;
+  hasBonus?: boolean;
 }
 
 const GridCell: React.FC<GridCellProps> = ({
@@ -26,6 +27,7 @@ const GridCell: React.FC<GridCellProps> = ({
   onPlaceCoin,
   dndDeps,
   currentPlayer,
+  hasBonus = false,
 }) => {
   const [{ isOver, canDrop }, drop] = useDrop(
     () => ({
@@ -46,7 +48,7 @@ const GridCell: React.FC<GridCellProps> = ({
   return drop(
     <div
       className={cn(
-        "w-9 h-9 sm:w-12 sm:h-12 flex items-center justify-center rounded-md transition-all duration-200 relative",
+        "w-9 h-9 sm:w-12 sm:h-12 flex items-center justify-center rounded-md transition-all duration-200 relative overflow-hidden",
         isOver && canDrop ? "ring-2 ring-green-400 bg-green-400/20" : "",
         isOver && !canDrop ? "ring-2 ring-red-400 bg-red-400/20" : "",
         !isOver && canDrop ? "ring-1 ring-yellow-400/50" : "",
@@ -58,12 +60,20 @@ const GridCell: React.FC<GridCellProps> = ({
           : ""
       }`}
     >
+      {hasBonus && !gridState.currentPlayer && (
+        <img 
+          src="/arkav-logo.svg" 
+          alt="" 
+          className="absolute top-0 left-0 w-5 h-5 object-contain opacity-50 pointer-events-none p-0.5"
+        />
+      )}
+
       {gridState.currentPlayer ? (
         <motion.div
           initial={{ scale: 0 }}
           animate={{ scale: 1 }}
           transition={{ type: "spring", stiffness: 300, damping: 20 }}
-          className="absolute inset-0 flex items-center justify-center"
+          className="relative z-10"
         >
           <Coin
             player={gridState.currentPlayer}
@@ -74,7 +84,7 @@ const GridCell: React.FC<GridCellProps> = ({
           />
         </motion.div>
       ) : (
-        <span className="text-sm sm:text-base font-medium">
+        <span className="text-sm sm:text-base font-medium relative z-10">
           {gridState.value}
         </span>
       )}

@@ -18,6 +18,8 @@ import {
   RefreshCw,
   Users,
   ArrowRight,
+  Move,
+  ChevronRight,
 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Button } from "@/components/ui/button";
@@ -52,7 +54,6 @@ const Game: React.FC = () => {
   const [currentPlayer, setCurrentPlayer] = useState<1 | 2>(1);
   const [gridState, setGridState] = useState<BoardState>(initialGrids());
   const [winner, setWinner] = useState<number | null>(null);
-  const [hasMoved, setHasMoved] = useState<boolean>(false);
   const [gameStarted, setGameStarted] = useState<boolean>(false);
   const [showTutorial, setShowTutorial] = useState<boolean>(false);
   const [showPlayerSetup, setShowPlayerSetup] = useState<boolean>(false);
@@ -60,18 +61,34 @@ const Game: React.FC = () => {
   const [player2Name, setPlayer2Name] = useState<string>("Player 2");
   const [tempPlayer1Name, setTempPlayer1Name] = useState<string>("Player 1");
   const [tempPlayer2Name, setTempPlayer2Name] = useState<string>("Player 2");
+  const [bonusPositions, setBonusPositions] = useState<Set<number>>(new Set());
+  const [boardStateBeforeTurn, setBoardStateBeforeTurn] = useState<BoardState | null>(null);
+
+  const [showPositionSetup, setShowPositionSetup] = useState<boolean>(false);
+  const [positionSetupPlayer, setPositionSetupPlayer] = useState<1 | 2>(1);
+  const [tempPlayer1Position, setTempPlayer1Position] = useState<number | null>(null);
+  const [tempPlayer2Position, setTempPlayer2Position] = useState<number | null>(null);
+
+  const [pendingMove, setPendingMove] = useState<{
+    toRow: number;
+    toCol: number;
+    fromRow: number | null;
+    fromCol: number | null;
+  } | null>(null);
 
   const [player1, setPlayer1] = useState<Player>({
     id: 1,
     coins: 9,
     position: 1,
     name: "Player 1",
+    bonusCount: 0,
   });
   const [player2, setPlayer2] = useState<Player>({
     id: 2,
     coins: 9,
     position: 1,
     name: "Player 2",
+    bonusCount: 0,
   });
 
   // Load game state from localStorage on component mount
@@ -85,17 +102,33 @@ const Game: React.FC = () => {
         setCurrentPlayer(parsedState.currentPlayer);
         setGridState(parsedState.gridState);
         setWinner(parsedState.winner);
-        setHasMoved(parsedState.hasMoved);
         setGameStarted(parsedState.gameStarted);
-        setPlayer1(parsedState.player1);
-        setPlayer2(parsedState.player2);
+
+        setPlayer1({
+          ...parsedState.player1,
+          bonusCount: parsedState.player1.bonusCount || 0,
+        });
+        setPlayer2({
+          ...parsedState.player2,
+          bonusCount: parsedState.player2.bonusCount || 0,
+        });
+        
         setPlayer1Name(parsedState.player1.name || "Player 1");
         setPlayer2Name(parsedState.player2.name || "Player 2");
-
+    
         // If we have a saved game, skip the player setup
         if (parsedState.gameStarted) {
           setTempPlayer1Name(parsedState.player1.name || "Player 1");
           setTempPlayer2Name(parsedState.player2.name || "Player 2");
+        }
+
+        // Restore bonus positions
+        if (parsedState.bonusPositions) {
+          setBonusPositions(new Set(parsedState.bonusPositions));
+        }
+
+        if (parsedState.pendingMove) {
+          setBoardStateBeforeTurn(parsedState.boardStateBeforeTurn);
         }
       }
     } catch (error) {
@@ -111,10 +144,12 @@ const Game: React.FC = () => {
         currentPlayer,
         gridState,
         winner,
-        hasMoved,
         gameStarted,
         player1,
         player2,
+        bonusPositions: Array.from(bonusPositions),
+        pendingMove,
+        boardStateBeforeTurn,
       };
 
       localStorage.setItem("arkalogicaGameState", JSON.stringify(gameState));
@@ -123,10 +158,12 @@ const Game: React.FC = () => {
     currentPlayer,
     gridState,
     winner,
-    hasMoved,
     gameStarted,
     player1,
     player2,
+    bonusPositions,
+    pendingMove,
+    boardStateBeforeTurn,
   ]);
 
   const resetGame = () => {
@@ -134,18 +171,20 @@ const Game: React.FC = () => {
     setGridState(newGridState);
     setCurrentPlayer(1);
     setWinner(null);
-    setHasMoved(false);
+    setBoardStateBeforeTurn(null);
 
     // Keep player names but reset other player properties
     setPlayer1({
       ...player1,
       coins: 9,
       position: 1,
+      bonusCount: 0,
     });
     setPlayer2({
       ...player2,
       coins: 9,
       position: 1,
+      bonusCount: 0,
     });
 
     // Clear localStorage when game is reset
@@ -159,12 +198,12 @@ const Game: React.FC = () => {
   const handleStartNewGame = () => {
     // Clear any existing game state
     localStorage.removeItem("arkalogicaGameState");
+    resetGame();
 
     // Reset to initial state but keep showing the player setup
     setGridState(initialGrids());
     setCurrentPlayer(1);
     setWinner(null);
-    setHasMoved(false);
     setShowPlayerSetup(true);
     setGameStarted(false);
   };
@@ -177,9 +216,15 @@ const Game: React.FC = () => {
       setCurrentPlayer(parsedState.currentPlayer);
       setGridState(parsedState.gridState);
       setWinner(parsedState.winner);
-      setHasMoved(parsedState.hasMoved);
-      setPlayer1(parsedState.player1);
-      setPlayer2(parsedState.player2);
+      setPlayer1({
+        ...parsedState.player1,
+        bonusCount: parsedState.player1.bonusCount || 0,
+      });
+      setPlayer2({
+        ...parsedState.player2,
+        bonusCount: parsedState.player2.bonusCount || 0,
+      });
+      setPendingMove(parsedState.pendingMove || null);
       setPlayer1Name(parsedState.player1.name || "Player 1");
       setPlayer2Name(parsedState.player2.name || "Player 2");
       setGameStarted(true);
@@ -197,37 +242,59 @@ const Game: React.FC = () => {
     setPlayer1((prev) => ({
       ...prev,
       name: tempPlayer1Name || "Player 1",
+      bonusCount: 0,
     }));
 
     setPlayer2((prev) => ({
       ...prev,
       name: tempPlayer2Name || "Player 2",
+      bonusCount: 0,
     }));
-
+  
+    const positions = new Set<number>();
+    const totalCells = 9 * 9;
+    const logoCount = 5;
+  
+    while (positions.size < logoCount) {
+      positions.add(Math.floor(Math.random() * totalCells));
+    }
+    setBonusPositions(positions);
+  
     setShowPlayerSetup(false);
+    setShowPositionSetup(true);
+    setPositionSetupPlayer(1);
     setGameStarted(true);
   };
 
-  const handleMove = (position: number) => {
-    if (hasMoved) {
-      toast.error("You've already moved this turn", {
-        icon: <AlertCircle className="h-4 w-4 text-red-500" />,
-      });
-      return;
+  const handlePositionSelect = (position: number) => {
+    if (positionSetupPlayer === 1) {
+      setTempPlayer1Position(position);
+      setPositionSetupPlayer(2);
+    } else {
+      setTempPlayer2Position(position);
+
+      setPlayer1((prev) => ({ ...prev, position }));
+      setPlayer2((prev) => ({ ...prev, position }));
+      setShowPositionSetup(false);
+    };
+  };
+
+  const handleConfirmPosition = () => {
+    if (positionSetupPlayer === 1 && tempPlayer1Position !== null) {
+      setPlayer1((prev) => ({ ...prev, position: tempPlayer1Position }));
+      setPositionSetupPlayer(2);
+    } else if (positionSetupPlayer === 2 && tempPlayer2Position !== null) {
+      setPlayer2((prev) => ({ ...prev, position: tempPlayer2Position }));
+      setShowPositionSetup(false);
     }
+  };
+
+  const handleMove = (position: number) => {
     if (currentPlayer === 1) {
       setPlayer1((prev) => ({ ...prev, position }));
     } else {
       setPlayer2((prev) => ({ ...prev, position }));
     }
-
-    setHasMoved(true);
-    toast.success(
-      `${currentPlayer === 1 ? player1Name : player2Name} moved to position ${position}`,
-      {
-        icon: <Sparkles className="h-4 w-4 text-yellow-500" />,
-      }
-    );
   };
 
   const handlePlaceCoin = (
@@ -237,53 +304,212 @@ const Game: React.FC = () => {
     fromCol: number | null
   ) => {
     if (winner) return;
-    const destination = gridState[toRow][toCol].value;
 
-    if (!isValidMove(destination, player1.position, player2.position)) {
-      toast.error("Invalid move - number doesn't match any player position", {
-        icon: <AlertCircle className="h-4 w-4 text-red-500" />,
-      });
-      return;
+    if (!boardStateBeforeTurn) {
+      setBoardStateBeforeTurn(JSON.parse(JSON.stringify(gridState)));
     }
-
-    if (gridState[toRow][toCol].currentPlayer) {
-      toast.error("This cell is already occupied", {
-        icon: <AlertCircle className="h-4 w-4 text-red-500" />,
-      });
-      return;
-    }
+    setPendingMove({ toRow, toCol, fromRow, fromCol });
 
     const newGridState = [...gridState];
     newGridState[toRow][toCol] = {
       ...newGridState[toRow][toCol],
       currentPlayer,
     };
+    
+    if (fromRow !== null && fromCol !== null) {
+      newGridState[fromRow][fromCol] = {
+        ...newGridState[fromRow][fromCol],
+        currentPlayer: null,
+      };
+    }
+  
+    setGridState(newGridState);
+  };
 
-    if (!fromRow || !fromCol) {
+  const validateBoardChanges = (
+    beforeBoard: BoardState,
+    afterBoard: BoardState,
+    playerId: number
+  ): { isValid: boolean; changeCount: number; isNewCoin: boolean } => {
+    let changeCount = 0;
+    let addedCoins = 0;
+    let movedCoins = 0;
+
+    for (let row = 0; row < 9; row++) {
+      for (let col = 0; col < 9; col++) {
+        const before = beforeBoard[row][col].currentPlayer;
+        const after = afterBoard[row][col].currentPlayer;
+
+        // Koin player ini bertambah di posisi ini
+        if (before !== playerId && after === playerId) {
+          addedCoins++;
+          changeCount++;
+        }
+        // Koin player ini hilang dari posisi ini
+        else if (before === playerId && after !== playerId) {
+          movedCoins++;
+        }
+      }
+    }
+
+    // Valid jika:
+    // 1. Menambah 1 koin baru (addedCoins = 1, movedCoins = 0)
+    // 2. Memindahkan 1 koin (addedCoins = 1, movedCoins = 1)
+    const isNewCoin = addedCoins === 1 && movedCoins === 0;
+    const isMoveCoin = addedCoins === 1 && movedCoins === 1;
+    const isValid = isNewCoin || isMoveCoin;
+
+    return {
+      isValid,
+      changeCount: addedCoins,
+      isNewCoin,
+    };
+  };
+
+  const handleNextTurn = () => {
+    if (!pendingMove) {
+      toast.error("No move to confirm", {
+        icon: <AlertCircle className="h-4 w-4 text-red-500" />,
+      });
+      return;
+    }
+
+    if (!boardStateBeforeTurn) {
+      toast.error("Board state error. Please try again.", {
+        icon: <AlertCircle className="h-4 w-4 text-red-500" />,
+      });
+      return;
+    }
+
+    const validation = validateBoardChanges(
+      boardStateBeforeTurn,
+      gridState,
+      currentPlayer
+    );
+
+    if (!validation.isValid) {
+      toast.error(
+        validation.changeCount === 0
+          ? "No valid move detected"
+          : "Invalid move: You can only add 1 new coin OR move 1 existing coin per turn",
+        {
+          icon: <AlertCircle className="h-4 w-4 text-red-500" />,
+        }
+      );
+
+      // Rollback ke board state sebelumnya
+      setGridState(JSON.parse(JSON.stringify(boardStateBeforeTurn)));
+      setPendingMove(null);
+      setBoardStateBeforeTurn(null);
+      return;
+    }
+
+    const { toRow, toCol, fromRow, fromCol } = pendingMove;
+    const destination = gridState[toRow][toCol].value;
+
+    // Validasi move
+    if (!isValidMove(destination, player1.position, player2.position)) {
+      toast.error("Invalid move - number doesn't match any player position", {
+        icon: <AlertCircle className="h-4 w-4 text-red-500" />,
+      });
+      
+      const newGridState = [...gridState];
+      newGridState[toRow][toCol] = {
+        ...newGridState[toRow][toCol],
+        currentPlayer: null,
+      };
+
+      setGridState(JSON.parse(JSON.stringify(boardStateBeforeTurn)));
+      setPendingMove(null);
+      setBoardStateBeforeTurn(null);
+      return;
+    }
+
+    // Check if this is a bonus tile
+    const cellIndex = toRow * 9 + toCol;
+    const isBonusTile = bonusPositions.has(cellIndex);
+
+    // Update coins dan bonus
+    if (validation.isNewCoin) {
       if (currentPlayer === 1) {
         if (player1.coins <= 0) {
           toast.error("No coins left", {
             icon: <AlertCircle className="h-4 w-4 text-red-500" />,
           });
+          
+          // Rollback
+          const newGridState = [...gridState];
+          newGridState[toRow][toCol] = {
+            ...newGridState[toRow][toCol],
+            currentPlayer: null,
+          };
+          setGridState(JSON.parse(JSON.stringify(boardStateBeforeTurn)));
+          setPendingMove(null);
+          setBoardStateBeforeTurn(null);
           return;
         }
-        setPlayer1((prev) => ({ ...prev, coins: prev.coins - 1 }));
+        setPlayer1((prev) => ({ 
+          ...prev, 
+          coins: prev.coins - 1,
+          bonusCount: isBonusTile ? (prev.bonusCount || 0) + 1 : (prev.bonusCount || 0),
+        }));
+        
+        if (isBonusTile) {
+          toast.success("Bonus tile collected! 🎉", {
+            icon: <Sparkles className="h-4 w-4 text-yellow-500" />,
+          });
+        }
       } else {
         if (player2.coins <= 0) {
           toast.error("No coins left", {
             icon: <AlertCircle className="h-4 w-4 text-red-500" />,
           });
+          
+          // Rollback
+          const newGridState = [...gridState];
+          newGridState[toRow][toCol] = {
+            ...newGridState[toRow][toCol],
+            currentPlayer: null,
+          };
+          setGridState(JSON.parse(JSON.stringify(boardStateBeforeTurn)));
+          setPendingMove(null);
+          setBoardStateBeforeTurn(null);
           return;
         }
-        setPlayer2((prev) => ({ ...prev, coins: prev.coins - 1 }));
+        setPlayer2((prev) => ({ 
+          ...prev, 
+          coins: prev.coins - 1,
+          bonusCount: isBonusTile ? (prev.bonusCount || 0) + 1 : (prev.bonusCount || 0),
+        }));
+        
+        if (isBonusTile) {
+          toast.success("Bonus tile collected! 🎉", {
+            icon: <Sparkles className="h-4 w-4 text-yellow-500" />,
+          });
+        }
       }
     } else {
-      newGridState[fromRow][fromCol].currentPlayer = null;
+      // Move existing coin - cek bonus tile
+      if (isBonusTile) {
+        if (currentPlayer === 1) {
+          setPlayer1((prev) => ({
+            ...prev,
+            bonusCount: (prev.bonusCount || 0) + 1,
+          }));
+        } else {
+          setPlayer2((prev) => ({
+            ...prev,
+            bonusCount: (prev.bonusCount || 0) + 1,
+          }));
+        }
+
+        toast.success("Bonus tile collected! 🎉", {
+          icon: <Sparkles className="h-4 w-4 text-yellow-500" />,
+        });
+      }
     }
 
-    setGridState(newGridState);
-
-    const gameWinner = checkWinner(newGridState, toCol, toRow, currentPlayer);
+    const gameWinner = checkWinner(gridState, toCol, toRow, currentPlayer);
     if (gameWinner) {
       setWinner(gameWinner);
       const winnerName = gameWinner === 1 ? player1Name : player2Name;
@@ -293,8 +519,11 @@ const Game: React.FC = () => {
       });
     } else {
       setCurrentPlayer(currentPlayer === 1 ? 2 : 1);
-      setHasMoved(false);
+      setBoardStateBeforeTurn(null);
     }
+
+    // Clear pending move
+    setPendingMove(null);
   };
 
   const dndDeps = [
@@ -303,10 +532,9 @@ const Game: React.FC = () => {
     currentPlayer,
     gridState,
     winner,
-    hasMoved,
   ];
 
-  const moveDeps = [player1, player2, currentPlayer, hasMoved];
+  const moveDeps = [player1, player2, currentPlayer];
 
   const playerColors = {
     1: "bg-purple-500 text-white",
@@ -317,6 +545,7 @@ const Game: React.FC = () => {
     <ThemeProvider>
       <DndProvider backend={HTML5Backend}>
         <main className="flex flex-col lg:flex-row gap-6 lg:gap-10 min-h-screen w-full items-center lg:items-start justify-center bg-gradient-to-b from-slate-900 to-slate-800 p-6">
+          
           {!gameStarted ? (
             <>
               <AnimatePresence>
@@ -395,10 +624,10 @@ const Game: React.FC = () => {
                     className="flex flex-col items-center justify-center gap-8 max-w-md mx-auto text-center px-4"
                   >
                     <h1 className="text-6xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-purple-400 to-purple-600 leading-[1.5]">
-                      Arkalogica 9.0
+                      Arkalogica 10.0
                     </h1>
                     <p className="text-lg text-slate-300">
-                      Selamat bermain Arkalogica 9.0! Ini adalah permainan
+                      Selamat bermain Arkalogica 10.0! Ini adalah permainan
                       strategi yang menguji kemampuanmu dalam merencanakan
                       langkah-langkahmu.
                     </p>
@@ -431,6 +660,107 @@ const Game: React.FC = () => {
           ) : (
             <>
               <AnimatePresence>
+                {showPositionSetup && (
+                  <motion.div
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4"
+                  >
+                    <div className="flex flex-col lg:flex-row gap-6 items-center justify-center max-w-6xl w-full">
+                      <motion.div
+                        initial={{ opacity: 0, x: -20 }}
+                        animate={{ opacity: 1, x: 0 }}
+                        className="flex-shrink-0"
+                      >
+                        <div className="bg-slate-800/90 p-4 rounded-lg backdrop-blur-sm">
+                          <h3 className="text-lg font-semibold text-purple-400 mb-4 text-center">
+                            Game Board Preview
+                          </h3>
+                          <Grid
+                            gridState={gridState}
+                            onPlaceCoin={() => {}} // Disabled during setup
+                            dndDeps={[]}
+                            currentPlayer={currentPlayer}
+                            bonusPositions={bonusPositions}
+                          />
+                        </div>
+                      </motion.div>
+                      
+                      <motion.div
+                        initial={{ scale: 0.9 }}
+                        animate={{ scale: 1 }}
+                        exit={{ scale: 0.9 }}
+                        className="bg-slate-800 p-8 rounded-lg max-w-md w-full"
+                      >
+                        <div className="text-center mb-6">
+                          <h2 className={`text-2xl font-bold mb-2 ${positionSetupPlayer === 1 ? 'text-purple-400' : 'text-slate-400'}`}>
+                            {positionSetupPlayer === 1 ? player1Name : player2Name}
+                          </h2>
+                          <p className="text-slate-300">
+                            Select your starting position (1-9)
+                          </p>
+                          {positionSetupPlayer === 2 && tempPlayer1Position !== null && (
+                            <p className="text-sm text-slate-400 mt-2">
+                              {player1Name} selected: <span className="text-purple-400 font-bold">{tempPlayer1Position}</span>
+                            </p>
+                          )}
+                        </div>
+
+                        <div className="grid grid-cols-3 gap-3 mb-6">
+                          {[1, 2, 3, 4, 5, 6, 7, 8, 9].map((num) => {
+                            const isSelected = positionSetupPlayer === 1 
+                              ? tempPlayer1Position === num
+                              : tempPlayer2Position === num;
+                            const isPlayer1Choice = tempPlayer1Position === num;
+
+                            return (
+                              <button
+                                key={num}
+                                onClick={() => {
+                                  if (positionSetupPlayer === 1) {
+                                    setTempPlayer1Position(num);
+                                  } else {
+                                    setTempPlayer2Position(num);
+                                  }
+                                }}
+                                className={`
+                                  aspect-square rounded-lg border-2 font-bold text-xl transition-all relative
+                                  ${isSelected
+                                    ? positionSetupPlayer === 1
+                                      ? 'bg-purple-600 border-purple-400 text-white scale-110'
+                                      : 'bg-slate-600 border-slate-400 text-white scale-110'
+                                    : 'bg-slate-700 border-slate-600 text-slate-300 hover:bg-slate-600'
+                                  }
+                                `}
+                              >
+                                {num}
+                                {/* Indicator bahwa Player 1 telah memilih angka ini */}
+                                {positionSetupPlayer === 2 && isPlayer1Choice && !isSelected && (
+                                  <div className="absolute top-1 right-1 w-2 h-2 bg-purple-500 rounded-full"></div>
+                                )}
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        <Button
+                          onClick={handleConfirmPosition}
+                          disabled={
+                            (positionSetupPlayer === 1 && tempPlayer1Position === null) ||
+                            (positionSetupPlayer === 2 && tempPlayer2Position === null)
+                          }
+                          className="w-full bg-gradient-to-r from-purple-600 to-purple-700 hover:from-purple-700 hover:to-purple-800 disabled:opacity-50"
+                        >
+                          {positionSetupPlayer === 1 ? 'Confirm Position' : 'Start Game'}
+                          <ChevronRight className="ml-2 h-4 w-4" />
+                        </Button>
+                      </motion.div>
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+              <AnimatePresence>
                 {showTutorial && (
                   <motion.div
                     initial={{ opacity: 0 }}
@@ -447,7 +777,7 @@ const Game: React.FC = () => {
                       onClick={(e) => e.stopPropagation()}
                     >
                       <h2 className="text-2xl font-bold text-purple-400 mb-4">
-                        How to Play Arkalogica
+                        How to Play ArkaBoard
                       </h2>
                       <div className="space-y-4 text-slate-200">
                         <p>
@@ -496,7 +826,89 @@ const Game: React.FC = () => {
                 animate={{ opacity: 1, x: 0 }}
                 className="lg:order-1 order-2 mt-0 lg:mt-16"
               >
-                <CoinBank player={player1} currentPlayer={currentPlayer} />
+                <div className="flex justify-center pb-4">
+                  <CoinBank player={player1} currentPlayer={currentPlayer} />
+                </div>
+
+                <div className="bg-slate-800 rounded-lg p-4 border-2 border-slate-700">
+                  <div className="flex items-center justify-between gap-2">
+                    {[...Array(5)].map((_, index) => (
+                      <img 
+                        key={index}
+                        src={index < (player1.bonusCount || 0) ? "/arkav-logo.svg" : "/arkav-logo-bnw.svg"}
+                        alt="logo" 
+                        className={`w-5 h-5 object-contain ${index < (player1.bonusCount || 0) ? 'opacity-100' : 'opacity-30'}`}
+                      />
+                    ))}
+                  </div>
+                </div>
+
+                <div className="flex flex-col gap-3 pt-4">
+                  <Button
+                    onClick={() => {
+                      if ((player1.bonusCount || 0) >= 2) {
+                        setPlayer1(prev => ({ ...prev, bonusCount: (prev.bonusCount || 0) - 2 }));
+                        toast.success("Tukar Grid activated!");
+                      }
+                    }}
+                    variant="outline"
+                    className="w-full bg-slate-800 border-slate-700 hover:bg-slate-700 text-white disabled:opacity-50 disabled:cursor-not-allowed group"
+                    disabled={currentPlayer !== 1 || (player1.bonusCount || 0) < 2}
+                  >
+                    <div className="flex items-center justify-between w-full">
+                      <span className="flex items-center">
+                        <RefreshCw className="mr-2 h-4 w-4" />
+                        Tukar Grid
+                      </span>
+                      <span className="flex items-center gap-1.5 text-xs bg-slate-700 px-2.5 py-1 rounded ml-4">
+                        <img 
+                          src="/arkav-logo-bnw.svg" 
+                          alt="" 
+                          className="w-3 h-4 group-hover:hidden"
+                        />
+                        <img 
+                          src="/arkav-logo.svg" 
+                          alt="" 
+                          className="w-3 h-4 hidden group-hover:block"
+                        />
+                        ×2
+                      </span>
+                    </div>
+                  </Button>
+                  
+                  <Button
+                    onClick={() => {
+                      if ((player2.bonusCount || 0) >= 3) {
+                        setPlayer2(prev => ({ ...prev, bonusCount: (prev.bonusCount || 0) - 3 }));
+                        toast.success("Pindahkan Koin Musuh activated!");
+                        // Tambahkan logic pindahkan koin musuh di sini
+                      }
+                    }}
+                    variant="outline"
+                    className="w-full bg-slate-800 border-slate-700 hover:bg-slate-700 text-white disabled:opacity-50 disabled:cursor-not-allowed group"
+                    disabled={currentPlayer !== 2 || (player2.bonusCount || 0) < 3}
+                  >
+                    <div className="flex items-center justify-between w-full">
+                      <span className="flex items-center">
+                        <Move className="mr-2 h-4 w-4" />
+                        Pindahkan Koin Musuh
+                      </span>
+                      <span className="flex items-center gap-1.5 text-xs bg-slate-700 px-2.5 py-1 rounded ml-4">
+                        <img 
+                          src="/arkav-logo-bnw.svg" 
+                          alt="" 
+                          className="w-3 h-4 group-hover:hidden"
+                        />
+                        <img 
+                          src="/arkav-logo.svg" 
+                          alt="" 
+                          className="w-3 h-4 hidden group-hover:block"
+                        />
+                        ×3
+                      </span>
+                    </div>
+                  </Button>
+                </div>
               </motion.div>
 
               <motion.div
@@ -506,7 +918,7 @@ const Game: React.FC = () => {
               >
                 <div className="flex flex-col gap-4 items-center mb-6">
                   <h1 className="text-4xl md:text-5xl md:leading-[1.5] font-bold bg-clip-text text-transparent bg-gradient-to-r from-purple-400 to-purple-600 leading-[1.5]">
-                    Arkalogica 9.0
+                    Arkalogica 10.0
                   </h1>
 
                   {winner ? (
@@ -531,8 +943,8 @@ const Game: React.FC = () => {
                         className={`w-4 h-4 rounded-full ${currentPlayer === 1 ? "bg-purple-500" : "bg-slate-500"}`}
                       ></div>
                       <h2 className="text-xl font-semibold text-slate-200">
-                        {currentPlayer === 1 ? player1Name : player2Name}&apos;s
-                        turn {hasMoved ? "(Place a coin)" : "(Select position)"}
+                        {currentPlayer === 1 ? player1Name : player2Name}
+                        's turn
                       </h2>
                     </div>
                   )}
@@ -544,6 +956,7 @@ const Game: React.FC = () => {
                     onPlaceCoin={handlePlaceCoin}
                     dndDeps={dndDeps}
                     currentPlayer={currentPlayer}
+                    bonusPositions={bonusPositions}
                   />
 
                   <div className="mt-8">
@@ -558,14 +971,14 @@ const Game: React.FC = () => {
                 </div>
 
                 <div className="mt-8 flex gap-4">
-                  <Button
+                  {/* <Button
                     onClick={resetGame}
                     variant="outline"
                     className="border-purple-500/30 text-purple-400 hover:bg-purple-500/10 hover:text-white"
                   >
                     <RefreshCw className="mr-2 h-4 w-4" />
                     Reset Game
-                  </Button>
+                  </Button> */}
                   <Button
                     onClick={() => setShowTutorial(true)}
                     variant="ghost"
@@ -584,6 +997,14 @@ const Game: React.FC = () => {
                   >
                     Menu
                   </Button>
+                  <Button
+                    onClick={handleNextTurn}
+                    disabled={!pendingMove || !!winner}
+                    className="bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-700 hover:to-purple-700 text-white disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    Next Turn
+                    <ChevronRight className="ml-2 h-4 w-4" />
+                  </Button>
                 </div>
               </motion.div>
 
@@ -592,7 +1013,89 @@ const Game: React.FC = () => {
                 animate={{ opacity: 1, x: 0 }}
                 className="lg:order-3 order-3 mt-0 lg:mt-16"
               >
-                <CoinBank player={player2} currentPlayer={currentPlayer} />
+                <div className="flex justify-center pb-4">
+                  <CoinBank player={player2} currentPlayer={currentPlayer} />
+                </div>
+
+                <div className="bg-slate-800 rounded-lg p-4 border-2 border-slate-700">
+                  <div className="flex items-center justify-between gap-2">
+                    {[...Array(5)].map((_, index) => (
+                      <img 
+                        key={index}
+                        src={index < (player2.bonusCount || 0) ? "/arkav-logo.svg" : "/arkav-logo-bnw.svg"}
+                        alt="logo" 
+                        className={`w-5 h-5 object-contain ${index < (player2.bonusCount || 0) ? 'opacity-100' : 'opacity-30'}`}
+                      />
+                    ))}
+                  </div>
+                </div>
+
+                <div className="flex flex-col gap-2 pt-4">
+                  <Button
+                    onClick={() => {
+                      if ((player2.bonusCount || 0) >= 2) {
+                        setPlayer2(prev => ({ ...prev, bonusCount: (prev.bonusCount || 0) - 2 }));
+                        toast.success("Tukar Grid activated!");
+                      }
+                    }}
+                    variant="outline"
+                    className="w-full bg-slate-800 border-slate-700 hover:bg-slate-700 text-white disabled:opacity-50 disabled:cursor-not-allowed group"
+                    disabled={currentPlayer !== 2 || (player2.bonusCount || 0) < 2}
+                  >
+                    <div className="flex items-center justify-between w-full">
+                      <span className="flex items-center">
+                        <RefreshCw className="mr-2 h-4 w-4" />
+                        Tukar Grid
+                      </span>
+                      <span className="flex items-center gap-1.5 text-xs bg-slate-700 px-2.5 py-1 rounded ml-4">
+                        <img 
+                          src="/arkav-logo-bnw.svg" 
+                          alt="" 
+                          className="w-3 h-4 group-hover:hidden"
+                        />
+                        <img 
+                          src="/arkav-logo.svg" 
+                          alt="" 
+                          className="w-3 h-4 hidden group-hover:block"
+                        />
+                        ×2
+                      </span>
+                    </div>
+                  </Button>
+                  
+                  <Button
+                    onClick={() => {
+                      if ((player2.bonusCount || 0) >= 3) {
+                        setPlayer2(prev => ({ ...prev, bonusCount: (prev.bonusCount || 0) - 3 }));
+                        toast.success("Pindahkan Koin Musuh activated!");
+                        // Tambahkan logic pindahkan koin musuh di sini
+                      }
+                    }}
+                    variant="outline"
+                    className="w-full bg-slate-800 border-slate-700 hover:bg-slate-700 text-white disabled:opacity-50 disabled:cursor-not-allowed group"
+                    disabled={currentPlayer !== 2 || (player2.bonusCount || 0) < 3}
+                  >
+                    <div className="flex items-center justify-between w-full">
+                      <span className="flex items-center">
+                        <Move className="mr-2 h-4 w-4" />
+                        Pindahkan Koin Musuh
+                      </span>
+                      <span className="flex items-center gap-1.5 text-xs bg-slate-700 px-2.5 py-1 rounded ml-4">
+                        <img 
+                          src="/arkav-logo-bnw.svg" 
+                          alt="" 
+                          className="w-3 h-4 group-hover:hidden"
+                        />
+                        <img 
+                          src="/arkav-logo.svg" 
+                          alt="" 
+                          className="w-3 h-4 hidden group-hover:block"
+                        />
+                        ×3
+                      </span>
+                    </div>
+                  </Button>
+                </div>
               </motion.div>
             </>
           )}

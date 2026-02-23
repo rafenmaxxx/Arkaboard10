@@ -17,6 +17,7 @@ interface GridProps {
   ) => void;
   dndDeps: (number | boolean | BoardState | Player | null)[];
   currentPlayer: number;
+  bonusPositions?: Set<number>;
 }
 
 const Grid: React.FC<GridProps> = ({
@@ -24,6 +25,7 @@ const Grid: React.FC<GridProps> = ({
   onPlaceCoin,
   dndDeps,
   currentPlayer,
+  bonusPositions = new Set(),
 }) => {
   return (
     <motion.div
@@ -34,15 +36,21 @@ const Grid: React.FC<GridProps> = ({
     >
       <div className="grid grid-cols-9 gap-1">
         {gridState.map((row, rowIndex) =>
-          row.map((cell, colIndex) => (
+          row.map((cell, colIndex) => {
+            const cellIndex = rowIndex * 9 + colIndex;
+            const hasBonus = bonusPositions.has(cellIndex);
+
+            return (
             <GridCell
               key={`${rowIndex}-${colIndex}`}
               gridState={cell}
               onPlaceCoin={onPlaceCoin}
               dndDeps={dndDeps}
               currentPlayer={currentPlayer}
+              hasBonus={hasBonus}
             />
-          ))
+            );
+          })
         )}
       </div>
     </motion.div>
