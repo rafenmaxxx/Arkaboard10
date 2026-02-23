@@ -96,6 +96,20 @@ const Game: React.FC = () => {
     bonusCount: 0,
   });
 
+  const [swapMode, setSwapMode] = useState<{
+    active: boolean;
+    playerId: 1 | 2;
+    firstTile: { row: number; col: number } | null;
+    gridStateBeforeSwap: BoardState | null;
+    bonusPositionsBeforeSwap: Set<number> | null;
+  }>({
+    active: false,
+    playerId: 1,
+    firstTile: null,
+    gridStateBeforeSwap: null,
+    bonusPositionsBeforeSwap: null,
+  });
+
   useEffect(() => {
     if (!timerActive || winner || !gameStarted || showPositionSetup) return;
 
@@ -508,6 +522,10 @@ const Game: React.FC = () => {
         }));
         
         if (isBonusTile) {
+          const newBonusPositions = new Set(bonusPositions);
+          newBonusPositions.delete(cellIndex);
+          setBonusPositions(newBonusPositions);
+
           toast.success("Bonus tile collected! 🎉", {
             icon: <Sparkles className="h-4 w-4 text-yellow-500" />,
           });
@@ -536,6 +554,10 @@ const Game: React.FC = () => {
         }));
         
         if (isBonusTile) {
+          const newBonusPositions = new Set(bonusPositions);
+          newBonusPositions.delete(cellIndex);
+          setBonusPositions(newBonusPositions);
+
           toast.success("Bonus tile collected! 🎉", {
             icon: <Sparkles className="h-4 w-4 text-yellow-500" />,
           });
@@ -555,6 +577,10 @@ const Game: React.FC = () => {
             bonusCount: (prev.bonusCount || 0) + 1,
           }));
         }
+
+        const newBonusPositions = new Set(bonusPositions);
+        newBonusPositions.delete(cellIndex);
+        setBonusPositions(newBonusPositions);
 
         toast.success("Bonus tile collected! 🎉", {
           icon: <Sparkles className="h-4 w-4 text-yellow-500" />,
@@ -580,12 +606,119 @@ const Game: React.FC = () => {
     setPendingMove(null);
   };
 
+  const handleTileSwap = (row: number, col: number) => {
+    if (!swapMode.active) return;
+
+    if (!swapMode.firstTile) {
+      // Pilih tile pertama
+      setSwapMode({
+        ...swapMode,
+        firstTile: { row, col },
+      });
+      toast.info("Pilih tile kedua untuk ditukar", {
+        icon: <RefreshCw className="h-4 w-4 text-blue-500" />,
+      });
+    } else {
+      // Tukar tile kedua dengan tile pertama
+      const { row: row1, col: col1 } = swapMode.firstTile;
+      
+      if (row === row1 && col === col1) {
+        toast.error("Pilih tile yang berbeda!", {
+          icon: <AlertCircle className="h-4 w-4 text-red-500" />,
+        });
+        return;
+      }
+
+      const newGridState = [...gridState];
+      
+      // Simpan data lengkap dari kedua tile
+      const tile1Data = { ...newGridState[row1][col1] };
+      const tile2Data = { ...newGridState[row][col] };
+      
+      // Tukar semua atribut kecuali koordinat X dan Y
+      newGridState[row1][col1] = {
+        ...tile2Data,
+        X: col1,
+        Y: row1,
+      };
+      
+      newGridState[row][col] = {
+        ...tile1Data,
+        X: col,
+        Y: row,
+      };
+      
+      // Update bonus positions jika diperlukan
+      const index1 = row1 * 9 + col1;
+      const index2 = row * 9 + col;
+      
+      const newBonusPositions = new Set(bonusPositions);
+      const hasBonus1 = bonusPositions.has(index1);
+      const hasBonus2 = bonusPositions.has(index2);
+      
+      if (hasBonus1 && !hasBonus2) {
+        newBonusPositions.delete(index1);
+        newBonusPositions.add(index2);
+      } else if (!hasBonus1 && hasBonus2) {
+        newBonusPositions.delete(index2);
+        newBonusPositions.add(index1);
+      }
+      
+      setGridState(newGridState);
+      setBonusPositions(newBonusPositions);
+
+      const winner1 = checkWinner(newGridState, col1, row1, tile2Data.currentPlayer || 0);
+      const winner2 = checkWinner(newGridState, col, row, tile1Data.currentPlayer || 0);
+      
+      if (winner1 || winner2) {
+        const gameWinner = winner1 || winner2;
+        setWinner(gameWinner);
+        setTimerActive(false);
+        const winnerName = gameWinner === 1 ? player1Name : player2Name;
+        toast.success(`${winnerName} wins after swap!`, {
+          icon: <Trophy className="h-4 w-4 text-yellow-500" />,
+          duration: 5000,
+        });
+      } else {
+        setCurrentPlayer(currentPlayer === 1 ? 2 : 1);
+      }
+      
+      // Reset swap mode
+      setSwapMode({
+        active: false,
+        playerId: 1,
+        firstTile: null,
+        gridStateBeforeSwap: null,
+        bonusPositionsBeforeSwap: null,
+      });
+      
+      toast.success("Tiles berhasil ditukar!", {
+        icon: <RefreshCw className="h-4 w-4 text-green-500" />,
+      });
+    }
+  };
+
+  const handlePlaceCoinWithSwap = (
+    toRow: number,
+    toCol: number,
+    fromRow: number | null,
+    fromCol: number | null
+  ) => {
+    if (swapMode.active) {
+      handleTileSwap(toRow, toCol);
+      return;
+    }
+    
+    handlePlaceCoin(toRow, toCol, fromRow, fromCol);
+  };
+
   const dndDeps = [
     player1,
     player2,
     currentPlayer,
     gridState,
     winner,
+    swapMode,
   ];
 
   const moveDeps = [player1, player2, currentPlayer];
@@ -901,13 +1034,32 @@ const Game: React.FC = () => {
                   <Button
                     onClick={() => {
                       if ((player1.bonusCount || 0) >= 2) {
+
+                        if (boardStateBeforeTurn) {
+                          setGridState(JSON.parse(JSON.stringify(boardStateBeforeTurn)));
+                          setPendingMove(null);
+                          setBoardStateBeforeTurn(null);
+                          toast.info("Pending move dibatalkan", {
+                            icon: <AlertCircle className="h-4 w-4 text-yellow-500" />,
+                          });
+                        }
+
                         setPlayer1(prev => ({ ...prev, bonusCount: (prev.bonusCount || 0) - 2 }));
-                        toast.success("Tukar Grid activated!");
+                        setSwapMode({
+                          active: true,
+                          playerId: 1,
+                          firstTile: null,
+                          gridStateBeforeSwap: JSON.parse(JSON.stringify(gridState)),
+                          bonusPositionsBeforeSwap: new Set(bonusPositions),
+                        });
+                        toast.success("Mode Tukar Grid aktif! Pilih 2 tile untuk ditukar", {
+                          icon: <RefreshCw className="h-4 w-4 text-blue-500" />,
+                        });
                       }
                     }}
                     variant="outline"
                     className="w-full bg-slate-800 border-slate-700 hover:bg-slate-700 text-white disabled:opacity-50 disabled:cursor-not-allowed group"
-                    disabled={currentPlayer !== 1 || (player1.bonusCount || 0) < 2}
+                    disabled={currentPlayer !== 1 || (player1.bonusCount || 0) < 2 || swapMode.active}
                   >
                     <div className="flex items-center justify-between w-full">
                       <span className="flex items-center">
@@ -932,15 +1084,16 @@ const Game: React.FC = () => {
                   
                   <Button
                     onClick={() => {
-                      if ((player2.bonusCount || 0) >= 3) {
-                        setPlayer2(prev => ({ ...prev, bonusCount: (prev.bonusCount || 0) - 3 }));
+                      if ((player1.bonusCount || 0) >= 3) {
+                        setPlayer1(prev => ({ ...prev, bonusCount: (prev.bonusCount || 0) - 3 }));
                         toast.success("Pindahkan Koin Musuh activated!");
                         // Tambahkan logic pindahkan koin musuh di sini
+                        setCurrentPlayer(2); 
                       }
                     }}
                     variant="outline"
                     className="w-full bg-slate-800 border-slate-700 hover:bg-slate-700 text-white disabled:opacity-50 disabled:cursor-not-allowed group"
-                    disabled={currentPlayer !== 2 || (player2.bonusCount || 0) < 3}
+                    disabled={currentPlayer !== 1 || (player1.bonusCount || 0) < 3}
                   >
                     <div className="flex items-center justify-between w-full">
                       <span className="flex items-center">
@@ -979,6 +1132,33 @@ const Game: React.FC = () => {
                       {formatTime(player1Time)}
                     </div>
                   </div>
+                </div>
+
+                <div className="mt-4 flex gap-4 justify-between items-center">
+                  {swapMode.active && swapMode.playerId === 1 && (
+                    <Button
+                      onClick={() => {
+                        setSwapMode({
+                          active: false,
+                          playerId: 1,
+                          firstTile: null,
+                          gridStateBeforeSwap: null,
+                          bonusPositionsBeforeSwap: null,
+                        });
+                        // Kembalikan bonus count
+                        if (swapMode.playerId === 1) {
+                          setPlayer1(prev => ({ ...prev, bonusCount: (prev.bonusCount || 0) + 2 }));
+                        }
+                        toast.info("Mode Tukar Grid dibatalkan", {
+                          icon: <AlertCircle className="h-4 w-4 text-yellow-500" />,
+                        });
+                      }}
+                      variant="outline"
+                      className="w-full border-red-500/30 text-red-400 hover:bg-slate-700 hover:text-slate-300 hover:border-slate-500"
+                    >
+                      Batal Tukar
+                    </Button>
+                  )}
                 </div>
               </motion.div>
 
@@ -1022,12 +1202,23 @@ const Game: React.FC = () => {
                 </div>
 
                 <div className="relative">
+                  {swapMode.active && (
+                    <div className="absolute -top-12 left-0 right-0 z-10">
+                      <div className="bg-blue-500/90 text-white px-4 py-2 rounded-lg text-center font-semibold shadow-lg">
+                        {swapMode.firstTile 
+                          ? "Pilih tile kedua untuk ditukar"
+                          : "Pilih tile pertama"}
+                      </div>
+                    </div>
+                  )}
+
                   <Grid
                     gridState={gridState}
-                    onPlaceCoin={handlePlaceCoin}
+                    onPlaceCoin={handlePlaceCoinWithSwap}
                     dndDeps={dndDeps}
                     currentPlayer={currentPlayer}
                     bonusPositions={bonusPositions}
+                    swapMode={swapMode}
                   />
 
                   <div className="mt-8">
@@ -1106,12 +1297,32 @@ const Game: React.FC = () => {
                     onClick={() => {
                       if ((player2.bonusCount || 0) >= 2) {
                         setPlayer2(prev => ({ ...prev, bonusCount: (prev.bonusCount || 0) - 2 }));
-                        toast.success("Tukar Grid activated!");
+
+                        if (boardStateBeforeTurn) {
+                          setGridState(JSON.parse(JSON.stringify(boardStateBeforeTurn)));
+                          setPendingMove(null);
+                          setBoardStateBeforeTurn(null);
+                          toast.info("Pending move dibatalkan", {
+                            icon: <AlertCircle className="h-4 w-4 text-yellow-500" />,
+                          });
+                        }
+
+                        setSwapMode({
+                          active: true,
+                          playerId: 2,
+                          firstTile: null,
+                          gridStateBeforeSwap: JSON.parse(JSON.stringify(gridState)),
+                          bonusPositionsBeforeSwap: new Set(bonusPositions),
+                        });
+
+                        toast.success("Mode Tukar Grid aktif! Pilih 2 tile untuk ditukar", {
+                          icon: <RefreshCw className="h-4 w-4 text-blue-500" />,
+                        });
                       }
                     }}
                     variant="outline"
                     className="w-full bg-slate-800 border-slate-700 hover:bg-slate-700 text-white disabled:opacity-50 disabled:cursor-not-allowed group"
-                    disabled={currentPlayer !== 2 || (player2.bonusCount || 0) < 2}
+                    disabled={currentPlayer !== 2 || (player2.bonusCount || 0) < 2 || swapMode.active}
                   >
                     <div className="flex items-center justify-between w-full">
                       <span className="flex items-center">
@@ -1136,10 +1347,20 @@ const Game: React.FC = () => {
                   
                   <Button
                     onClick={() => {
+                      if (boardStateBeforeTurn) {
+                        setGridState(JSON.parse(JSON.stringify(boardStateBeforeTurn)));
+                        setPendingMove(null);
+                        setBoardStateBeforeTurn(null);
+                        toast.info("Pending move dibatalkan", {
+                          icon: <AlertCircle className="h-4 w-4 text-yellow-500" />,
+                        });
+                      }
+
                       if ((player2.bonusCount || 0) >= 3) {
                         setPlayer2(prev => ({ ...prev, bonusCount: (prev.bonusCount || 0) - 3 }));
                         toast.success("Pindahkan Koin Musuh activated!");
                         // Tambahkan logic pindahkan koin musuh di sini
+                        setCurrentPlayer(1);
                       }
                     }}
                     variant="outline"
@@ -1183,6 +1404,33 @@ const Game: React.FC = () => {
                       {formatTime(player2Time)}
                     </div>
                   </div>
+                </div>
+            
+                <div className="mt-4 flex gap-4 justify-between items-center">
+                  {swapMode.active && swapMode.playerId === 2 && (
+                    <Button
+                      onClick={() => {
+                        setSwapMode({
+                          active: false,
+                          playerId: 2,
+                          firstTile: null,
+                          gridStateBeforeSwap: null,
+                          bonusPositionsBeforeSwap: null,
+                        });
+                        // Kembalikan bonus count
+                        if (swapMode.playerId === 2) {
+                          setPlayer2(prev => ({ ...prev, bonusCount: (prev.bonusCount || 0) + 2 }));
+                        }
+                        toast.info("Mode Tukar Grid dibatalkan", {
+                          icon: <AlertCircle className="h-4 w-4 text-yellow-500" />,
+                        });
+                      }}
+                      variant="outline"
+                      className="w-full border-red-500/30 text-red-400 hover:bg-slate-700 hover:text-slate-300 hover:border-slate-500"
+                    >
+                      Batal Tukar
+                    </Button>
+                  )}
                 </div>
               </motion.div>
             </>

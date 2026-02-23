@@ -15,9 +15,14 @@ interface GridProps {
     fromRow: number | null,
     fromCol: number | null
   ) => void;
-  dndDeps: (number | boolean | BoardState | Player | null)[];
+  dndDeps: unknown[];
   currentPlayer: number;
   bonusPositions?: Set<number>;
+  swapMode?: {
+    active: boolean;
+    playerId: 1 | 2;
+    firstTile: { row: number; col: number } | null;
+  };
 }
 
 const Grid: React.FC<GridProps> = ({
@@ -26,6 +31,7 @@ const Grid: React.FC<GridProps> = ({
   dndDeps,
   currentPlayer,
   bonusPositions = new Set(),
+  swapMode
 }) => {
   return (
     <motion.div
@@ -37,8 +43,11 @@ const Grid: React.FC<GridProps> = ({
       <div className="grid grid-cols-9 gap-1">
         {gridState.map((row, rowIndex) =>
           row.map((cell, colIndex) => {
-            const cellIndex = rowIndex * 9 + colIndex;
-            const hasBonus = bonusPositions.has(cellIndex);
+          const cellIndex = rowIndex * 9 + colIndex;
+          const hasBonus = bonusPositions.has(cellIndex);
+          const isFirstSelectedTile = swapMode?.active && 
+            swapMode.firstTile?.row === rowIndex && 
+            swapMode.firstTile?.col === colIndex;
 
             return (
             <GridCell
@@ -48,6 +57,8 @@ const Grid: React.FC<GridProps> = ({
               dndDeps={dndDeps}
               currentPlayer={currentPlayer}
               hasBonus={hasBonus}
+              isSwapMode={swapMode?.active || false}
+              isFirstSelectedTile={isFirstSelectedTile}
             />
             );
           })
