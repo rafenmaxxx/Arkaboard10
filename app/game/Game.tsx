@@ -20,6 +20,7 @@ import {
   ArrowRight,
   Move,
   ChevronRight,
+  Clock,
 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Button } from "@/components/ui/button";
@@ -69,6 +70,10 @@ const Game: React.FC = () => {
   const [tempPlayer1Position, setTempPlayer1Position] = useState<number | null>(null);
   const [tempPlayer2Position, setTempPlayer2Position] = useState<number | null>(null);
 
+  const [player1Time, setPlayer1Time] = useState<number>(600);
+  const [player2Time, setPlayer2Time] = useState<number>(600);
+  const [timerActive, setTimerActive] = useState<boolean>(false);
+
   const [pendingMove, setPendingMove] = useState<{
     toRow: number;
     toCol: number;
@@ -90,6 +95,49 @@ const Game: React.FC = () => {
     name: "Player 2",
     bonusCount: 0,
   });
+
+  useEffect(() => {
+    if (!timerActive || winner || !gameStarted || showPositionSetup) return;
+
+    const interval = setInterval(() => {
+      if (currentPlayer === 1) {
+        setPlayer1Time((prev) => {
+          if (prev <= 1) {
+            setWinner(2);
+            setTimerActive(false);
+            toast.error(`${player1Name} ran out of time! ${player2Name} wins!`, {
+              icon: <Clock className="h-4 w-4 text-red-500" />,
+              duration: 5000,
+            });
+            return 0;
+          }
+          return prev - 1;
+        });
+      } else {
+        setPlayer2Time((prev) => {
+          if (prev <= 1) {
+            setWinner(1);
+            setTimerActive(false);
+            toast.error(`${player2Name} ran out of time! ${player1Name} wins!`, {
+              icon: <Clock className="h-4 w-4 text-red-500" />,
+              duration: 5000,
+            });
+            return 0;
+          }
+          return prev - 1;
+        });
+      }
+    }, 1000);
+
+    return () => clearInterval(interval);
+  }, [timerActive, currentPlayer, winner, gameStarted, showPositionSetup, player1Name, player2Name]);
+
+  // Format time as MM:SS
+  const formatTime = (seconds: number): string => {
+    const mins = Math.floor(seconds / 60);
+    const secs = seconds % 60;
+    return `${mins}:${secs.toString().padStart(2, '0')}`;
+  };
 
   // Load game state from localStorage on component mount
   useEffect(() => {
@@ -130,7 +178,19 @@ const Game: React.FC = () => {
         if (parsedState.pendingMove) {
           setBoardStateBeforeTurn(parsedState.boardStateBeforeTurn);
         }
+
+        // Restore timer states
+        if (parsedState.player1Time !== undefined) {
+          setPlayer1Time(parsedState.player1Time);
+        }
+        if (parsedState.player2Time !== undefined) {
+          setPlayer2Time(parsedState.player2Time);
+        }
+        if (parsedState.timerActive !== undefined) {
+          setTimerActive(parsedState.timerActive);
+        }
       }
+  
     } catch (error) {
       console.error("Error loading game state from localStorage:", error);
       // If there's an error loading the state, we'll just use the default state
@@ -150,6 +210,9 @@ const Game: React.FC = () => {
         bonusPositions: Array.from(bonusPositions),
         pendingMove,
         boardStateBeforeTurn,
+        player1Time,
+        player2Time,
+        timerActive,
       };
 
       localStorage.setItem("arkalogicaGameState", JSON.stringify(gameState));
@@ -164,6 +227,9 @@ const Game: React.FC = () => {
     bonusPositions,
     pendingMove,
     boardStateBeforeTurn,
+    player1Time,
+    player2Time,
+    timerActive,
   ]);
 
   const resetGame = () => {
@@ -172,6 +238,9 @@ const Game: React.FC = () => {
     setCurrentPlayer(1);
     setWinner(null);
     setBoardStateBeforeTurn(null);
+    setPlayer1Time(600);
+    setPlayer2Time(600);
+    setTimerActive(false);
 
     // Keep player names but reset other player properties
     setPlayer1({
@@ -229,7 +298,6 @@ const Game: React.FC = () => {
       setPlayer2Name(parsedState.player2.name || "Player 2");
       setGameStarted(true);
     } else {
-      // Otherwise, show the player setup screen
       setShowPlayerSetup(true);
     }
   };
@@ -266,19 +334,6 @@ const Game: React.FC = () => {
     setGameStarted(true);
   };
 
-  const handlePositionSelect = (position: number) => {
-    if (positionSetupPlayer === 1) {
-      setTempPlayer1Position(position);
-      setPositionSetupPlayer(2);
-    } else {
-      setTempPlayer2Position(position);
-
-      setPlayer1((prev) => ({ ...prev, position }));
-      setPlayer2((prev) => ({ ...prev, position }));
-      setShowPositionSetup(false);
-    };
-  };
-
   const handleConfirmPosition = () => {
     if (positionSetupPlayer === 1 && tempPlayer1Position !== null) {
       setPlayer1((prev) => ({ ...prev, position: tempPlayer1Position }));
@@ -286,6 +341,7 @@ const Game: React.FC = () => {
     } else if (positionSetupPlayer === 2 && tempPlayer2Position !== null) {
       setPlayer2((prev) => ({ ...prev, position: tempPlayer2Position }));
       setShowPositionSetup(false);
+      setTimerActive(true);
     }
   };
 
@@ -352,9 +408,6 @@ const Game: React.FC = () => {
       }
     }
 
-    // Valid jika:
-    // 1. Menambah 1 koin baru (addedCoins = 1, movedCoins = 0)
-    // 2. Memindahkan 1 koin (addedCoins = 1, movedCoins = 1)
     const isNewCoin = addedCoins === 1 && movedCoins === 0;
     const isMoveCoin = addedCoins === 1 && movedCoins === 1;
     const isValid = isNewCoin || isMoveCoin;
@@ -404,7 +457,7 @@ const Game: React.FC = () => {
       return;
     }
 
-    const { toRow, toCol, fromRow, fromCol } = pendingMove;
+    const { toRow, toCol } = pendingMove;
     const destination = gridState[toRow][toCol].value;
 
     // Validasi move
@@ -512,6 +565,7 @@ const Game: React.FC = () => {
     const gameWinner = checkWinner(gridState, toCol, toRow, currentPlayer);
     if (gameWinner) {
       setWinner(gameWinner);
+      setTimerActive(false);
       const winnerName = gameWinner === 1 ? player1Name : player2Name;
       toast.success(`${winnerName} wins!`, {
         icon: <Trophy className="h-4 w-4 text-yellow-500" />,
@@ -843,7 +897,7 @@ const Game: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="flex flex-col gap-3 pt-4">
+                <div className="flex flex-col gap-3 pt-4 pb-4">
                   <Button
                     onClick={() => {
                       if ((player1.bonusCount || 0) >= 2) {
@@ -908,6 +962,23 @@ const Game: React.FC = () => {
                       </span>
                     </div>
                   </Button>
+                </div>
+
+                <div className={`
+                  bg-slate-800 rounded-lg p-4 border-2
+                  ${currentPlayer === 1 && timerActive ? 'border-purple-500 shadow-lg shadow-purple-500/20' : 'border-slate-700'}
+                `}>
+                  <div className="flex items-center justify-center gap-2">
+                    <Clock className={`h-5 w-5 ${
+                      currentPlayer === 1 && timerActive ? 'text-purple-400' : 'text-slate-400'
+                    }`} />
+                    <div className={`text-2xl font-mono font-bold ${
+                      player1Time < 30 ? 'text-red-500' : 
+                      currentPlayer === 1 ? 'text-purple-400' : 'text-slate-400'
+                    }`}>
+                      {formatTime(player1Time)}
+                    </div>
+                  </div>
                 </div>
               </motion.div>
 
@@ -1030,7 +1101,7 @@ const Game: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="flex flex-col gap-2 pt-4">
+                <div className="flex flex-col gap-2 pt-4 pb-4">
                   <Button
                     onClick={() => {
                       if ((player2.bonusCount || 0) >= 2) {
@@ -1095,6 +1166,23 @@ const Game: React.FC = () => {
                       </span>
                     </div>
                   </Button>
+                </div>
+
+                <div className={`
+                  bg-slate-800 rounded-lg p-4 border-2
+                  ${currentPlayer === 2 && timerActive ? 'border-purple-500 shadow-lg shadow-purple-500/20' : 'border-slate-700'}
+                `}>
+                  <div className="flex items-center justify-center gap-2">
+                    <Clock className={`h-5 w-5 ${
+                      currentPlayer === 2 && timerActive ? 'text-purple-400' : 'text-slate-400'
+                    }`} />
+                    <div className={`text-2xl font-mono font-bold ${
+                      player2Time < 30 ? 'text-red-500' : 
+                      currentPlayer === 2 ? 'text-purple-400' : 'text-slate-400'
+                    }`}>
+                      {formatTime(player2Time)}
+                    </div>
+                  </div>
                 </div>
               </motion.div>
             </>
