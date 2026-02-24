@@ -23,6 +23,11 @@ interface GridProps {
     playerId: 1 | 2;
     firstTile: { row: number; col: number } | null;
   };
+  moveOpponentMode?: {
+    active: boolean;
+    playerId: 1 | 2;
+    selectedCoin: { row: number; col: number } | null;
+  };
 }
 
 const Grid: React.FC<GridProps> = ({
@@ -31,7 +36,8 @@ const Grid: React.FC<GridProps> = ({
   dndDeps,
   currentPlayer,
   bonusPositions = new Set(),
-  swapMode
+  swapMode,
+  moveOpponentMode,
 }) => {
   return (
     <motion.div
@@ -48,6 +54,8 @@ const Grid: React.FC<GridProps> = ({
           const isFirstSelectedTile = swapMode?.active && 
             swapMode.firstTile?.row === rowIndex && 
             swapMode.firstTile?.col === colIndex;
+          const isOpponentSelected = moveOpponentMode?.selectedCoin?.row === rowIndex && 
+                        moveOpponentMode?.selectedCoin?.col === colIndex;
 
             return (
             <GridCell
@@ -59,6 +67,8 @@ const Grid: React.FC<GridProps> = ({
               hasBonus={hasBonus}
               isSwapMode={swapMode?.active || false}
               isFirstSelectedTile={isFirstSelectedTile}
+              isMoveOpponentMode={moveOpponentMode || null}
+              isOpponentSelected={isOpponentSelected}
             />
             );
           })

@@ -65,14 +65,43 @@ const Game: React.FC = () => {
   const [bonusPositions, setBonusPositions] = useState<Set<number>>(new Set());
   const [boardStateBeforeTurn, setBoardStateBeforeTurn] = useState<BoardState | null>(null);
 
+  // setup posisi awal
   const [showPositionSetup, setShowPositionSetup] = useState<boolean>(false);
   const [positionSetupPlayer, setPositionSetupPlayer] = useState<1 | 2>(1);
   const [tempPlayer1Position, setTempPlayer1Position] = useState<number | null>(null);
   const [tempPlayer2Position, setTempPlayer2Position] = useState<number | null>(null);
 
+  // timer
   const [player1Time, setPlayer1Time] = useState<number>(600);
   const [player2Time, setPlayer2Time] = useState<number>(600);
   const [timerActive, setTimerActive] = useState<boolean>(false);
+
+  // power ups
+  const [swapMode, setSwapMode] = useState<{
+    active: boolean;
+    playerId: 1 | 2;
+    firstTile: { row: number; col: number } | null;
+    gridStateBeforeSwap: BoardState | null;
+    bonusPositionsBeforeSwap: Set<number> | null;
+  }>({
+    active: false,
+    playerId: 1,
+    firstTile: null,
+    gridStateBeforeSwap: null,
+    bonusPositionsBeforeSwap: null,
+  });
+
+  const [moveOpponentMode, setMoveOpponentMode] = useState<{
+    active: boolean;
+    playerId: 1 | 2;
+    selectedCoin: { row: number; col: number } | null;
+    gridStateBeforeMove: BoardState | null;
+  }>({
+    active: false,
+    playerId: 1,
+    selectedCoin: null,
+    gridStateBeforeMove: null,
+  });
 
   const [pendingMove, setPendingMove] = useState<{
     toRow: number;
@@ -94,20 +123,6 @@ const Game: React.FC = () => {
     position: 1,
     name: "Player 2",
     bonusCount: 0,
-  });
-
-  const [swapMode, setSwapMode] = useState<{
-    active: boolean;
-    playerId: 1 | 2;
-    firstTile: { row: number; col: number } | null;
-    gridStateBeforeSwap: BoardState | null;
-    bonusPositionsBeforeSwap: Set<number> | null;
-  }>({
-    active: false,
-    playerId: 1,
-    firstTile: null,
-    gridStateBeforeSwap: null,
-    bonusPositionsBeforeSwap: null,
   });
 
   useEffect(() => {
@@ -712,6 +727,155 @@ const Game: React.FC = () => {
     handlePlaceCoin(toRow, toCol, fromRow, fromCol);
   };
 
+  const handleMoveOpponentCoin = (row: number, col: number) => {
+    if (!moveOpponentMode.active) return;
+
+    const opponentId = moveOpponentMode.playerId === 1 ? 2 : 1;
+    const cell = gridState[row][col];
+
+    // Jika belum ada koin yang dipilih, pilih koin lawan
+    if (!moveOpponentMode.selectedCoin) {
+      // Pastikan cell yang dipilih adalah milik lawan
+      if (cell.currentPlayer !== opponentId) {
+        toast.error("Pilih koin lawan!", {
+          icon: <AlertCircle className="h-4 w-4 text-red-500" />,
+        });
+        return;
+      }
+
+      setMoveOpponentMode({
+        ...moveOpponentMode,
+        selectedCoin: { row, col },
+      });
+
+      toast.info("Pilih posisi tujuan untuk memindahkan koin lawan", {
+        icon: <Move className="h-4 w-4 text-blue-500" />,
+      });
+    } else {
+      // Validasi posisi tujuan
+      const { row: fromRow, col: fromCol } = moveOpponentMode.selectedCoin;
+      
+      // Tidak bisa memindahkan ke cell yang sudah terisi
+      if (cell.currentPlayer !== null) {
+        toast.error("Cell sudah terisi!", {
+          icon: <AlertCircle className="h-4 w-4 text-red-500" />,
+        });
+        return;
+      }
+
+      // Validasi apakah angka di cell tujuan sesuai dengan posisi salah satu pemain
+      const destination = cell.value;
+      if (!isValidMove(destination, player1.position, player2.position)) {
+        toast.error("Posisi tujuan tidak valid - angka tidak sesuai posisi pemain manapun", {
+          icon: <AlertCircle className="h-4 w-4 text-red-500" />,
+        });
+        return;
+      }
+
+      // Pindahkan koin lawan
+      const newGridState = [...gridState];
+      newGridState[row][col] = {
+        ...newGridState[row][col],
+        currentPlayer: opponentId,
+      };
+      newGridState[fromRow][fromCol] = {
+        ...newGridState[fromRow][fromCol],
+        currentPlayer: null,
+      };
+
+      setGridState(newGridState);
+
+      // Check if this is a bonus tile
+      const cellIndex = row * 9 + col;
+      const isBonusTile = bonusPositions.has(cellIndex);
+
+      // Cek apakah pemindahan koin lawan membuat lawan menang (untuk mencegahnya)
+      const opponentWin = checkWinner(newGridState, col, row, opponentId);
+      if (opponentWin) {
+        toast.error("Pemindahan ini akan membuat lawan menang! Pilih posisi lain.", {
+          icon: <AlertCircle className="h-4 w-4 text-red-500" />,
+        });
+        
+        // Rollback
+        setGridState(JSON.parse(JSON.stringify(moveOpponentMode.gridStateBeforeMove)));
+        setMoveOpponentMode({
+          ...moveOpponentMode,
+          selectedCoin: null,
+        });
+        return;
+      }
+
+      // Jika mendarat di bonus tile, bonus diberikan ke pemain yang menggunakan power-up
+      if (isBonusTile) {
+        if (moveOpponentMode.playerId === 1) {
+          setPlayer1((prev) => ({
+            ...prev,
+            bonusCount: (prev.bonusCount || 0) + 1,
+          }));
+        } else {
+          setPlayer2((prev) => ({
+            ...prev,
+            bonusCount: (prev.bonusCount || 0) + 1,
+          }));
+        }
+
+        const newBonusPositions = new Set(bonusPositions);
+        newBonusPositions.delete(cellIndex);
+        setBonusPositions(newBonusPositions);
+
+        toast.success("Bonus tile didapat dari pemindahan koin lawan! 🎉", {
+          icon: <Sparkles className="h-4 w-4 text-yellow-500" />,
+        });
+      }
+
+      // Cek apakah pemain yang menggunakan power-up menang
+      const currentPlayerWin = checkWinner(newGridState, col, row, moveOpponentMode.playerId);
+      if (currentPlayerWin) {
+        setWinner(currentPlayerWin);
+        setTimerActive(false);
+        const winnerName = currentPlayerWin === 1 ? player1Name : player2Name;
+        toast.success(`${winnerName} wins!`, {
+          icon: <Trophy className="h-4 w-4 text-yellow-500" />,
+          duration: 5000,
+        });
+      } else {
+        // Ganti giliran
+        setCurrentPlayer(currentPlayer === 1 ? 2 : 1);
+      }
+
+      // Reset mode
+      setMoveOpponentMode({
+        active: false,
+        playerId: 1,
+        selectedCoin: null,
+        gridStateBeforeMove: null,
+      });
+
+      toast.success("Koin lawan berhasil dipindahkan!", {
+        icon: <Move className="h-4 w-4 text-green-500" />,
+      });
+    }
+  };
+
+  const handlePlaceCoinWithPowerUps = (
+    toRow: number,
+    toCol: number,
+    fromRow: number | null,
+    fromCol: number | null
+  ) => {
+    if (moveOpponentMode.active) {
+      handleMoveOpponentCoin(toRow, toCol);
+      return;
+    }
+
+    if (swapMode.active) {
+      handleTileSwap(toRow, toCol);
+      return;
+    }
+    
+    handlePlaceCoin(toRow, toCol, fromRow, fromCol);
+  };
+
   const dndDeps = [
     player1,
     player2,
@@ -719,6 +883,7 @@ const Game: React.FC = () => {
     gridState,
     winner,
     swapMode,
+    moveOpponentMode,
   ];
 
   const moveDeps = [player1, player2, currentPlayer];
@@ -811,10 +976,10 @@ const Game: React.FC = () => {
                     className="flex flex-col items-center justify-center gap-8 max-w-md mx-auto text-center px-4"
                   >
                     <h1 className="text-6xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-purple-400 to-purple-600 leading-[1.5]">
-                      Arkalogica 10.0
+                      Arkaboard
                     </h1>
                     <p className="text-lg text-slate-300">
-                      Selamat bermain Arkalogica 10.0! Ini adalah permainan
+                      Selamat bermain Arkaboard! Ini adalah permainan
                       strategi yang menguji kemampuanmu dalam merencanakan
                       langkah-langkahmu.
                     </p>
@@ -1085,10 +1250,25 @@ const Game: React.FC = () => {
                   <Button
                     onClick={() => {
                       if ((player1.bonusCount || 0) >= 3) {
+                        if (boardStateBeforeTurn) {
+                          setGridState(JSON.parse(JSON.stringify(boardStateBeforeTurn)));
+                          setPendingMove(null);
+                          setBoardStateBeforeTurn(null);
+                          toast.info("Pending move dibatalkan", {
+                            icon: <AlertCircle className="h-4 w-4 text-yellow-500" />,
+                          });
+                        }
+
                         setPlayer1(prev => ({ ...prev, bonusCount: (prev.bonusCount || 0) - 3 }));
-                        toast.success("Pindahkan Koin Musuh activated!");
-                        // Tambahkan logic pindahkan koin musuh di sini
-                        setCurrentPlayer(2); 
+                        setMoveOpponentMode({
+                          active: true,
+                          playerId: 1,
+                          selectedCoin: null,
+                          gridStateBeforeMove: JSON.parse(JSON.stringify(gridState)),
+                        });
+                        toast.success("Mode Pindahkan Koin Musuh aktif! Pilih koin lawan untuk dipindahkan", {
+                          icon: <Move className="h-4 w-4 text-blue-500" />,
+                        });
                       }
                     }}
                     variant="outline"
@@ -1159,6 +1339,27 @@ const Game: React.FC = () => {
                       Batal Tukar
                     </Button>
                   )}
+
+                  {moveOpponentMode.active && moveOpponentMode.playerId === 1 && (
+                    <Button
+                      onClick={() => {
+                        setMoveOpponentMode({
+                          active: false,
+                          playerId: 1,
+                          selectedCoin: null,
+                          gridStateBeforeMove: null,
+                        });
+                        setPlayer1(prev => ({ ...prev, bonusCount: (prev.bonusCount || 0) + 3 }));
+                        toast.info("Mode Pindahkan Koin Musuh dibatalkan", {
+                          icon: <AlertCircle className="h-4 w-4 text-yellow-500" />,
+                        });
+                      }}
+                      variant="outline"
+                      className="w-full border-red-500/30 text-red-400 hover:bg-slate-700 hover:text-slate-300 hover:border-slate-500"
+                    >
+                      Batal Pindahkan
+                    </Button>
+                  )}
                 </div>
               </motion.div>
 
@@ -1212,13 +1413,24 @@ const Game: React.FC = () => {
                     </div>
                   )}
 
+                  {moveOpponentMode.active && (
+                    <div className="absolute -top-12 left-0 right-0 z-10">
+                      <div className="bg-orange-500/90 text-white px-4 py-2 rounded-lg text-center font-semibold shadow-lg">
+                        {moveOpponentMode.selectedCoin 
+                          ? "Pilih posisi tujuan untuk koin lawan"
+                          : "Pilih koin lawan untuk dipindahkan"}
+                      </div>
+                    </div>
+                  )}
+
                   <Grid
                     gridState={gridState}
-                    onPlaceCoin={handlePlaceCoinWithSwap}
+                    onPlaceCoin={handlePlaceCoinWithPowerUps}
                     dndDeps={dndDeps}
                     currentPlayer={currentPlayer}
                     bonusPositions={bonusPositions}
                     swapMode={swapMode}
+                    moveOpponentMode={moveOpponentMode}
                   />
 
                   <div className="mt-8">
@@ -1296,8 +1508,7 @@ const Game: React.FC = () => {
                   <Button
                     onClick={() => {
                       if ((player2.bonusCount || 0) >= 2) {
-                        setPlayer2(prev => ({ ...prev, bonusCount: (prev.bonusCount || 0) - 2 }));
-
+                        
                         if (boardStateBeforeTurn) {
                           setGridState(JSON.parse(JSON.stringify(boardStateBeforeTurn)));
                           setPendingMove(null);
@@ -1306,7 +1517,8 @@ const Game: React.FC = () => {
                             icon: <AlertCircle className="h-4 w-4 text-yellow-500" />,
                           });
                         }
-
+                        
+                        setPlayer2(prev => ({ ...prev, bonusCount: (prev.bonusCount || 0) - 2 }));
                         setSwapMode({
                           active: true,
                           playerId: 2,
@@ -1347,20 +1559,26 @@ const Game: React.FC = () => {
                   
                   <Button
                     onClick={() => {
-                      if (boardStateBeforeTurn) {
-                        setGridState(JSON.parse(JSON.stringify(boardStateBeforeTurn)));
-                        setPendingMove(null);
-                        setBoardStateBeforeTurn(null);
-                        toast.info("Pending move dibatalkan", {
-                          icon: <AlertCircle className="h-4 w-4 text-yellow-500" />,
-                        });
-                      }
-
                       if ((player2.bonusCount || 0) >= 3) {
+                        if (boardStateBeforeTurn) {
+                          setGridState(JSON.parse(JSON.stringify(boardStateBeforeTurn)));
+                          setPendingMove(null);
+                          setBoardStateBeforeTurn(null);
+                          toast.info("Pending move dibatalkan", {
+                            icon: <AlertCircle className="h-4 w-4 text-yellow-500" />,
+                          });
+                        }
+                        
                         setPlayer2(prev => ({ ...prev, bonusCount: (prev.bonusCount || 0) - 3 }));
-                        toast.success("Pindahkan Koin Musuh activated!");
-                        // Tambahkan logic pindahkan koin musuh di sini
-                        setCurrentPlayer(1);
+                        setMoveOpponentMode({
+                          active: true,
+                          playerId: 2,
+                          selectedCoin: null,
+                          gridStateBeforeMove: JSON.parse(JSON.stringify(gridState)),
+                        });
+                        toast.success("Mode Pindahkan Koin Musuh aktif! Pilih koin lawan untuk dipindahkan", {
+                          icon: <Move className="h-4 w-4 text-blue-500" />,
+                        });
                       }
                     }}
                     variant="outline"
@@ -1429,6 +1647,27 @@ const Game: React.FC = () => {
                       className="w-full border-red-500/30 text-red-400 hover:bg-slate-700 hover:text-slate-300 hover:border-slate-500"
                     >
                       Batal Tukar
+                    </Button>
+                  )}
+
+                  {moveOpponentMode.active && moveOpponentMode.playerId === 2 && (
+                    <Button
+                      onClick={() => {
+                        setMoveOpponentMode({
+                          active: false,
+                          playerId: 2,
+                          selectedCoin: null,
+                          gridStateBeforeMove: null,
+                        });
+                        setPlayer2(prev => ({ ...prev, bonusCount: (prev.bonusCount || 0) + 3 }));
+                        toast.info("Mode Pindahkan Koin Musuh dibatalkan", {
+                          icon: <AlertCircle className="h-4 w-4 text-yellow-500" />,
+                        });
+                      }}
+                      variant="outline"
+                      className="w-full border-red-500/30 text-red-400 hover:bg-slate-700 hover:text-slate-300 hover:border-slate-500"
+                    >
+                      Batal Pindahkan
                     </Button>
                   )}
                 </div>
