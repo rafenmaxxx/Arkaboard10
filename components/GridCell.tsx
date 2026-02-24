@@ -42,16 +42,22 @@ const GridCell: React.FC<GridCellProps> = ({
   isOpponentSelected = false,
 }) => {
   const isMoveOpponentActive = isMoveOpponentMode?.active || false;
+
   const [{ isOver, canDrop }, drop] = useDrop(
     () => ({
       accept: "coin",
       drop: (item: { fromRow: number | null; fromCol: number | null }) => {
-        if (!isSwapMode && !isMoveOpponentMode) {
+        if (!isSwapMode && !isMoveOpponentActive) {
           onPlaceCoin(gridState.Y, gridState.X, item.fromRow, item.fromCol);
         }
         return { rowIndex: gridState.Y, colIndex: gridState.X };
       },
-      canDrop: () => !isSwapMode && !isMoveOpponentActive && !gridState.currentPlayer,
+      canDrop: () => {
+        if (isSwapMode || isMoveOpponentActive) {
+          return false; // Disable drag-drop during special modes
+        }
+        return !gridState.currentPlayer;
+      },
       collect: (monitor) => ({
         isOver: !!monitor.isOver(),
         canDrop: !!monitor.canDrop(),
@@ -87,7 +93,10 @@ const GridCell: React.FC<GridCellProps> = ({
         isMoveOpponentActive && isMoveOpponentMode?.selectedCoin && !gridState.currentPlayer &&
           "hover:ring-2 hover:ring-green-400 hover:scale-105",
         
-        // Normal DnD styling (hanya aktif saat !isSwapMode)
+        // Normal mode styling
+        !isSwapMode && !isMoveOpponentActive && !gridState.currentPlayer && "cursor-pointer",
+        
+        // Normal DnD styling
         !isSwapMode && !isMoveOpponentActive && isOver && canDrop && "ring-2 ring-green-400 bg-green-400/20",
         !isSwapMode && !isMoveOpponentActive && isOver && !canDrop && "ring-2 ring-red-400 bg-red-400/20",
         !isSwapMode && !isMoveOpponentActive && !isOver && canDrop && "ring-1 ring-yellow-400/50",
@@ -139,7 +148,7 @@ const GridCell: React.FC<GridCellProps> = ({
         </span>
       )}
 
-      {/* Indicator untuk swap mode */}
+      {/* Indikator untuk swap mode */}
       {isSwapMode && !isFirstSelectedTile && (
         <div className="absolute inset-0 bg-blue-400/10 pointer-events-none" />
       )}

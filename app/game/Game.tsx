@@ -72,8 +72,8 @@ const Game: React.FC = () => {
   const [tempPlayer2Position, setTempPlayer2Position] = useState<number | null>(null);
 
   // timer
-  const [player1Time, setPlayer1Time] = useState<number>(600);
-  const [player2Time, setPlayer2Time] = useState<number>(600);
+  const [player1Time, setPlayer1Time] = useState<number>(450);
+  const [player2Time, setPlayer2Time] = useState<number>(450);
   const [timerActive, setTimerActive] = useState<boolean>(false);
 
   // power ups
@@ -103,6 +103,7 @@ const Game: React.FC = () => {
     gridStateBeforeMove: null,
   });
 
+  // buffer buat next turn
   const [pendingMove, setPendingMove] = useState<{
     toRow: number;
     toCol: number;
@@ -161,7 +162,6 @@ const Game: React.FC = () => {
     return () => clearInterval(interval);
   }, [timerActive, currentPlayer, winner, gameStarted, showPositionSetup, player1Name, player2Name]);
 
-  // Format time as MM:SS
   const formatTime = (seconds: number): string => {
     const mins = Math.floor(seconds / 60);
     const secs = seconds % 60;
@@ -221,8 +221,8 @@ const Game: React.FC = () => {
       }
   
     } catch (error) {
-      console.error("Error loading game state from localStorage:", error);
       // If there's an error loading the state, we'll just use the default state
+      console.error("Error loading game state from localStorage:", error);
     }
   }, []);
 
@@ -267,8 +267,8 @@ const Game: React.FC = () => {
     setCurrentPlayer(1);
     setWinner(null);
     setBoardStateBeforeTurn(null);
-    setPlayer1Time(600);
-    setPlayer2Time(600);
+    setPlayer1Time(450);
+    setPlayer2Time(450);
     setTimerActive(false);
 
     // Keep player names but reset other player properties
@@ -713,20 +713,6 @@ const Game: React.FC = () => {
     }
   };
 
-  const handlePlaceCoinWithSwap = (
-    toRow: number,
-    toCol: number,
-    fromRow: number | null,
-    fromCol: number | null
-  ) => {
-    if (swapMode.active) {
-      handleTileSwap(toRow, toCol);
-      return;
-    }
-    
-    handlePlaceCoin(toRow, toCol, fromRow, fromCol);
-  };
-
   const handleMoveOpponentCoin = (row: number, col: number) => {
     if (!moveOpponentMode.active) return;
 
@@ -789,22 +775,6 @@ const Game: React.FC = () => {
       const cellIndex = row * 9 + col;
       const isBonusTile = bonusPositions.has(cellIndex);
 
-      // Cek apakah pemindahan koin lawan membuat lawan menang (untuk mencegahnya)
-      const opponentWin = checkWinner(newGridState, col, row, opponentId);
-      if (opponentWin) {
-        toast.error("Pemindahan ini akan membuat lawan menang! Pilih posisi lain.", {
-          icon: <AlertCircle className="h-4 w-4 text-red-500" />,
-        });
-        
-        // Rollback
-        setGridState(JSON.parse(JSON.stringify(moveOpponentMode.gridStateBeforeMove)));
-        setMoveOpponentMode({
-          ...moveOpponentMode,
-          selectedCoin: null,
-        });
-        return;
-      }
-
       // Jika mendarat di bonus tile, bonus diberikan ke pemain yang menggunakan power-up
       if (isBonusTile) {
         if (moveOpponentMode.playerId === 1) {
@@ -839,7 +809,6 @@ const Game: React.FC = () => {
           duration: 5000,
         });
       } else {
-        // Ganti giliran
         setCurrentPlayer(currentPlayer === 1 ? 2 : 1);
       }
 
@@ -1087,10 +1056,6 @@ const Game: React.FC = () => {
                                 `}
                               >
                                 {num}
-                                {/* Indicator bahwa Player 1 telah memilih angka ini */}
-                                {positionSetupPlayer === 2 && isPlayer1Choice && !isSelected && (
-                                  <div className="absolute top-1 right-1 w-2 h-2 bg-purple-500 rounded-full"></div>
-                                )}
                               </button>
                             );
                           })}
@@ -1273,7 +1238,7 @@ const Game: React.FC = () => {
                     }}
                     variant="outline"
                     className="w-full bg-slate-800 border-slate-700 hover:bg-slate-700 text-white disabled:opacity-50 disabled:cursor-not-allowed group"
-                    disabled={currentPlayer !== 1 || (player1.bonusCount || 0) < 3}
+                    disabled={currentPlayer !== 1 || (player1.bonusCount || 0) < 3 || moveOpponentMode.active}
                   >
                     <div className="flex items-center justify-between w-full">
                       <span className="flex items-center">
@@ -1583,7 +1548,7 @@ const Game: React.FC = () => {
                     }}
                     variant="outline"
                     className="w-full bg-slate-800 border-slate-700 hover:bg-slate-700 text-white disabled:opacity-50 disabled:cursor-not-allowed group"
-                    disabled={currentPlayer !== 2 || (player2.bonusCount || 0) < 3}
+                    disabled={currentPlayer !== 2 || (player2.bonusCount || 0) < 3 || moveOpponentMode.active}
                   >
                     <div className="flex items-center justify-between w-full">
                       <span className="flex items-center">
