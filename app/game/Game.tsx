@@ -72,8 +72,8 @@ const Game: React.FC = () => {
   const [tempPlayer2Position, setTempPlayer2Position] = useState<number | null>(null);
 
   // timer
-  const [player1Time, setPlayer1Time] = useState<number>(450);
-  const [player2Time, setPlayer2Time] = useState<number>(450);
+  const [player1Time, setPlayer1Time] = useState<number>(600);
+  const [player2Time, setPlayer2Time] = useState<number>(600);
   const [timerActive, setTimerActive] = useState<boolean>(false);
 
   // power ups
@@ -267,8 +267,8 @@ const Game: React.FC = () => {
     setCurrentPlayer(1);
     setWinner(null);
     setBoardStateBeforeTurn(null);
-    setPlayer1Time(450);
-    setPlayer2Time(450);
+    setPlayer1Time(600);
+    setPlayer2Time(600);
     setTimerActive(false);
 
     // Keep player names but reset other player properties
